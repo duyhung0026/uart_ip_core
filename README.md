@@ -2,7 +2,7 @@
 
 > **Project Status: Still ongoing.**
 
-> **Updated the receiver testbench and full top level is still ongoing.**
+> ** full top level is still ongoing.**
 
 `This design is provided for educational and reference purposes only. It may contain design errors, functional limitations, or deviations from the intended specifications, and has not been fully verified.`
 
