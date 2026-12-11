@@ -25,6 +25,7 @@ parameter CLK_PERIOD = 20; // 50 MHz system clock
 
 reg clk_i;
 reg rst_n_i;
+wire baud_tick;
 reg [7:0] dlr_lsb;
 reg [7:0] dlr_msb;
 
@@ -50,13 +51,18 @@ integer fail_cnt = 0;
 localparam integer CLKS_PER_TICK = 2; // divisor = 32 -> 2 clk cycles per tick
 localparam integer CLKS_PER_BIT = CLKS_PER_TICK * 16; // 16x oversampling = 32 clk cycles/bit
 
-// =========================================================================
-// Instantiate rx_top (with internal baud_gen)
-rx_top u_dut (
+baud_gen u_baud_gen (
 .clk_i (clk_i),
 .rst_n_i (rst_n_i),
 .dlr_lsb_i (dlr_lsb),
 .dlr_msb_i (dlr_msb),
+.baud_tick_o (baud_tick)
+);
+
+rx_top u_dut (
+.clk_i (clk_i),
+.rst_n_i (rst_n_i),
+.baud_tick_i (baud_tick),
 .rxd_i (rxd_i),
 .char_len_sel_i (char_len_sel_i),
 .parity_en_i (parity_en_i),
@@ -72,13 +78,13 @@ rx_top u_dut (
 .break_cond_o (break_cond_o),
 .rx_ready_n_o (rx_ready_n_o)
 );
-
 initial begin
 clk_i = 0;
 forever #(CLK_PERIOD/2) clk_i = ~clk_i;
 end
 
-
+// =========================================================================
+// Reset, Scoreboard, UART Frame Driver, Register Access
 task reset_dut;
 begin
 rst_n_i = 1'b0;
@@ -165,6 +171,7 @@ end
 // 4. Stop bit (logic 1 normally, logic 0 if Framing Error injected)
 rxd_i = inject_fe ? 1'b0 : 1'b1;
 repeat (CLKS_PER_BIT) @(posedge clk_i);
+
 // Return line to Idle state (logic 1)
 rxd_i = 1'b1;
 repeat (4) @(posedge clk_i);
@@ -191,6 +198,8 @@ lsr_rd_i = 1'b0;
 end
 endtask
 
+// =========================================================================
+// Main Test Sequence
 initial begin
 // ---------------------------------------------------------------------
 // 1. Basic Reset & Data Reception Tests
@@ -318,8 +327,7 @@ send_uart_frame(8'h5A, 0, 0); // Verify normal operation after mid-frame reset
 check_rx_status("TC_ERR_10: Recover After Reset", 8'h5A, 1'b1, 1'b0, 1'b0, 1'b0, 1'b0);
 read_rbr();
 
-// ---------------------------------------------------------------------
-// Summary
+
 repeat (10) @(posedge clk_i);
 $display("============================================");
 $display("TEST SUMMARY: PASS = %0d | FAIL = %0d", pass_cnt, fail_cnt);
