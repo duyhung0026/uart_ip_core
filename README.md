@@ -1,110 +1,26 @@
-# UART IP Core (Verilog)
+# AMBA APB UART IP Core (Verilog)
 
-> **Project Status: Still ongoing.**
+> **Project Status: Datapath & 16-Word FIFOs Verified (21/21 PASS).**
 
-> ** full top level is still ongoing.**
+> **Full APB top-level (`apb_uart_top`) integration & final bus verification in progress.**
 
-`This design is provided for educational and reference purposes only. It may contain design errors, functional limitations, or deviations from the intended specifications, and has not been fully verified.`
+`This design is provided for educational and reference purposes only. It may contain design errors, functional limitations, or deviations from the intended specifications, and top-level APB verification is still ongoing.`
 
-This project implements a UART IP Core using Verilog, following the
-**Lattice UART IP User Guide** (FPGA-IPUG-02105, v1.5, IP v1.4.0) as a
-design reference.
+This project implements a full-duplex **UART IP Core** with an **AMBA APB Slave interface** and **16-word TX/RX FIFOs** using Verilog HDL, following the **Lattice UART IP User Guide** (`FPGA-IPUG-02105`, v1.5, IP v1.4.0) as a design reference.
 
-The main objective is to understand RTL design concepts and
-implementation, including FSM design and baud rate generation.
+The main objective is to understand and implement modular RTL design concepts, including multi-state FSMs, 16x oversampling, First-Word Fall-Through (FWFT) synchronous FIFOs, per-character error tracking, priority interrupt control, and AMBA APB bus integration.
 
+---
 
-## Modules
+## Hierarchical Architecture
 
-  -----------------------------------------------------------------------------------------------
-  File                    Module                  Description
-  ----------------------- ----------------------- -----------------------------------------------
-  `uart_tx.v`             `baud_gen`              Generates a 16x baud rate tick from the Divisor
-                                                  Latch Register (DLR).
-
-  `uart_tx.v`             `uart_tx`               UART transmitter using an FSM:
-                                                  `IDLE → LOAD → START → DATA → PARITY → STOP`.
-
-  `uart_tx_tb.v`          `uart_tx_tb`            Testbench for `baud_gen` and `uart_tx`.
-  -----------------------------------------------------------------------------------------------
-
-### UART TX Features
-
--   Configurable character length: 5, 6, 7, or 8 bits
-    (`char_len_sel_i`).
--   Even, odd, and stick parity support (`parity_en_i`,
-    `even_parity_sel_i`, `stick_parity_en_i`).
--   Configurable stop bits: 1, 1.5, or 2 bits (`stop_bit_ctrl_i`).
-    -   `0`: 1 stop bit.
-    -   `1`: 1.5 stop bits for 5-bit characters; otherwise, 2 stop bits.
--   Break control (`break_ctrl_en_i`), which forces `txd_o` low.
--   LSR-related status signals: `thr_empty_o` and `xmitr_empty_o`.
--   Additional status signal: `tx_ready_n_o`.
--   Configuration parameters are latched in the `S_LOAD` state.
-
-### Baud Rate Generator
-
-The `baud_gen` module uses the divisor:
-
-``` text
-divisor = {dlr_msb_i, dlr_lsb_i}
-```
-
-It generates a 16x baud rate tick with a period of approximately:
-
-``` text
-divisor / 16 clock cycles
-```
-
-Example:
-
--   Clock frequency: 100 MHz
--   Baud rate: 9600
--   Divisor: 10417 (`0x28B1`)
--   Tick period: 6510 ns
-
-The tick period has been verified through simulation.
-
-## Design Conventions
-
-Based on the Lattice specification:
-
--   `_i`: Input signal.
--   `_o`: Output signal.
--   `_n`: Active-low signal.
--   Reset: Asynchronous, active-low (`rst_n_i`).
-
-## Simulation
-
-### Vivado (XSim)
-
-1.  Add `uart_tx.v` and `uart_tx_tb.v` to the Vivado project.
-2.  Set `uart_tx_tb` as the simulation top module.
-3.  Run `run all`.
-4.  Observe the `txd_o` waveform.
-
-The testbench transmits the following frames:
-
-  Data       Character Length Parity     Stop Bits
-  -------- ------------------ -------- -----------
-  `0xA5`               8 bits None               1
-  `0x15`               5 bits None               1
-  `0x00`               8 bits None               1
-
-## Known Issue
-**Parity calculation and character length**
-
-In `uart_tx`, `data_mask` is calculated using `last_bit_idx`. However,
-`last_bit_idx` is updated at the end of `S_LOAD`, while `parity_bit_reg`
-is calculated earlier in the same state.
-
-As a result, parity may be incorrect when the character length changes
-between frames, or when the first frame after reset uses a character
-length shorter than 8 bits with non-zero upper data bits.
-
-The testbench currently does not enable parity, so this issue has not
-been covered by the existing simulation.
-
-## Reference
--   Lattice Semiconductor, *UART IP User Guide*, FPGA-IPUG-02105
-
+```text
+apb_uart_top
+├── apb_slave           # 0-wait-state AMBA APB slave bus interface
+├── uart_reg_file       # 16550/Lattice register map, FCR, timeout & priority interrupts
+└── uart_top            # Complete UART serial datapath (TX + RX + Baud Gen)
+    ├── baud_gen        # 16-bit programmable divisor & 16x oversampling tick generator
+    ├── uart_tx         # UART transmitter FSM + 16x8-bit XMIT FIFO (sync_fifo)
+    └── rx_top          # UART receiver subsystem
+        ├── uart_rx     # 2-FF synchronizer, false-start filter & 16x oversampling FSM
+        └── rx_buf      # 16x11-bit RCVR FIFO (sync_fifo) & per-character error logic
